@@ -1,0 +1,973 @@
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Wrong Number</title>
+<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<style>
+  :root{ --blue:#0b84ff; --grey:#2c2c2e; --card:#1c1c1e; --line:#38383a; --dim:#8e8e93; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body{ margin:0; background:#000; color:#fff;
+    font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif; }
+  body{ min-height:100dvh; display:flex; justify-content:center; }
+  .wrap{ width:100%; max-width:470px; padding:20px 18px 34px; display:flex;
+    flex-direction:column; gap:12px; }
+  h1{ font-size:32px; margin:4px 0 2px; letter-spacing:-.6px; }
+  h2{ font-size:15px; margin:6px 0 -4px; color:var(--dim); font-weight:600;
+    text-transform:uppercase; letter-spacing:.4px; }
+  .dim{ color:var(--dim); font-size:14px; }
+  .center{ text-align:center; }
+  .grow{ flex:1; min-height:4px; }
+  .big{ font-size:32px; font-weight:700; letter-spacing:-.5px; }
+  .code{ font-size:44px; font-weight:700; letter-spacing:10px; color:var(--blue); }
+
+  .thread{ display:flex; flex-direction:column; gap:10px; }
+  .from{ color:var(--dim); font-size:12px; text-align:center;
+    text-transform:uppercase; letter-spacing:.4px; }
+  .bub{ max-width:88%; padding:12px 16px; border-radius:21px; font-size:17px; }
+  .in{ background:var(--grey); align-self:flex-start; border-bottom-left-radius:6px; }
+  .out{ background:var(--blue); align-self:flex-end; border-bottom-right-radius:6px; }
+
+  /* a reply with the sender's name above it, like a group chat */
+  .ans{ display:flex; flex-direction:column; align-items:flex-end; gap:3px;
+    width:100%; background:none; padding:0; }
+  .ans .who{ font-size:12px; color:var(--dim); padding-right:10px; }
+  .ans .msg{ background:var(--blue); border-radius:21px; border-bottom-right-radius:6px;
+    padding:12px 16px; font-size:17px; max-width:88%; text-align:left; }
+  .ans.pick .msg{ background:#0a3d70; }
+  .ans:active .msg{ opacity:.75; }
+
+  button{ font:inherit; color:inherit; border:0; background:none; cursor:pointer; }
+  .btn{ background:var(--blue); border-radius:999px; padding:16px; width:100%;
+    font-size:17px; font-weight:600; }
+  .btn:active{ opacity:.7; }
+  .btn.ghost{ background:#1c1c1e; border:1px solid var(--line); }
+  .btn:disabled{ background:#2c2c2e; color:#636366; }
+  .link{ color:var(--blue); font-size:14px; padding:8px; align-self:center; }
+
+  .card{ background:var(--card); border:1px solid var(--line); border-radius:17px;
+    padding:13px 15px; text-align:left; width:100%; font-size:16px; }
+  .card:active{ transform:scale(.985); }
+  .card.sel{ background:#0a3d70; border-color:var(--blue); }
+  .hand{ display:flex; flex-direction:column; gap:8px; }
+
+  .scores{ display:flex; flex-wrap:wrap; gap:6px; justify-content:center; }
+  .pill{ background:#1c1c1e; border:1px solid var(--line); border-radius:999px;
+    padding:6px 12px; font-size:13px; }
+  .pill b{ color:var(--blue); }
+  .pill.j{ border-color:var(--blue); }
+  .pill.off{ opacity:.4; }
+
+  input{ width:100%; background:#1c1c1e; border:1px solid var(--line);
+    border-radius:14px; padding:15px; color:#fff; font:inherit; }
+  input:focus{ outline:none; border-color:var(--blue); }
+  input.codein{ text-align:center; font-size:30px; letter-spacing:8px;
+    text-transform:uppercase; font-weight:700; }
+
+  /* drag-anywhere age slider */
+  .sl{ padding:2px 0 6px; }
+  .sl .val{ display:flex; justify-content:space-between; align-items:baseline; }
+  .sl .val b{ font-size:22px; }
+  input[type=range]{ -webkit-appearance:none; appearance:none; width:100%;
+    background:none; border:0; padding:0; height:38px; }
+  input[type=range]::-webkit-slider-runnable-track{ height:8px; border-radius:4px;
+    background:linear-gradient(90deg,#2c9d4a,#7fb03a,#c9a227,#d98324,#d0453b); }
+  input[type=range]::-webkit-slider-thumb{ -webkit-appearance:none; width:32px; height:32px;
+    margin-top:-12px; border-radius:50%; background:#fff; box-shadow:0 2px 6px #000; }
+  .ticks{ display:flex; justify-content:space-between; font-size:11px; color:var(--dim);
+    margin-top:-6px; }
+
+  .two{ display:flex; gap:8px; }
+  .opt{ flex:1; background:#1c1c1e; border:1px solid var(--line); border-radius:14px;
+    padding:13px 6px; text-align:center; font-size:16px; }
+  .opt.on{ background:#0a3d70; border-color:var(--blue); }
+  .opt small{ display:block; color:var(--dim); font-size:11px; margin-top:2px; }
+  .bar{ display:flex; justify-content:space-between; font-size:12px; color:var(--dim); }
+  .warn{ background:#3a2a12; border:1px solid #7a5a1a; border-radius:14px;
+    padding:12px 14px; font-size:14px; }
+  .spin{ width:26px; height:26px; border:3px solid #2c2c2e; border-top-color:var(--blue);
+    border-radius:50%; animation:sp 1s linear infinite; margin:14px auto; }
+  @keyframes sp{ to{ transform:rotate(360deg); } }
+</style>
+<div class="wrap" id="app"></div>
+<script>
+/* ============ CARDS, by minimum age ============
+   A setting includes every tier up to it: 12+ plays 6,8,10 and 12. */
+const PROMPTS = {
+6:[
+"hi! it's your teacher. why is there a frog in my desk",
+"i'm a wizard and i need help immediately",
+"there is a penguin at the door asking for you",
+"the dinosaurs are back and they seem friendly",
+"how many marshmallows is too many marshmallows",
+"i lost my left shoe in a tree. advice?",
+"quick! the robot is asking me a question and i don't know the answer",
+"your snowman has escaped",
+"i'm a talking dog. i got your number off a lamp post.",
+"hi it's grandma. what is a rizz",
+"the cat has learned to open doors. what now",
+"i've built a fort and you need a password to get in",
+"there's a dragon in the garden and it's eating the flowers",
+"what should i name my new goldfish",
+"i'm in charge of the class hamster this weekend. tips?",
+"the ice cream van is playing the song again. do we run",
+"help! i'm stuck in a bouncy castle",
+"the sock monster took another one",
+"i think my sandwich is haunted",
+"we're making a potion. what should we put in it",
+"the school play needs one more tree. you in?",
+"my drawing of you got put on the fridge. thoughts?",
+"i taught the parrot a new word. it was a mistake.",
+"quick, i need a joke for show and tell",
+"someone put jelly in my wellies",
+"the tooth fairy left a note and it's for you",
+"i'm building a rocket. front seat or back?",
+"the alien wants to know what pizza is",
+"i've been elected mayor of the treehouse",
+"there's a worm on the trampoline and he has opinions",
+"my bike has a new sound and it's not a good sound",
+"the hamster has escaped and i've told nobody",
+"the duck followed me home and now he lives here",
+"i've made a soup out of everything in the cupboard. taste it?"
+],
+8:[
+"i traded my lunch and i think i got scammed",
+"the class guinea pig has chosen me and only me",
+"we're doing a talent show and i have no talent. ideas?",
+"i've been given a recorder for my birthday. your thoughts?",
+"my brother says he can beat me at everything. settle it.",
+"we found a hole in the fence and we're going in",
+"the teacher asked who did it and everyone looked at me",
+"i've got hiccups in the middle of assembly. help",
+"my tooth is wobbly and i'm making it everyone's business",
+"we're building the biggest snowball ever attempted",
+"i put my jumper on backwards and now it's a look",
+"the swimming pool has a slide and i've made a decision",
+"there's a wasp in the classroom and nobody is learning",
+"my sister says the floor is lava. i believe her.",
+"i've saved £3.40. what should i buy",
+"the dog ate my homework. this actually happened.",
+"i'm the goalkeeper now, apparently",
+"we've started a band. we have no instruments.",
+"someone's mum has brought the good snacks",
+"i said the wrong name for the teacher and now i live with that",
+"i've been challenged to a staring contest. any tactics?",
+"we're having a sports day and i've been put in the relay"
+],
+10:[
+"hey it's me. i'm outside. don't tell your mum.",
+"ok so the good news is the dog is fine",
+"i need you to bring 40 lemons to the park. don't ask.",
+"i'm at your house. where do you keep the normal spoons",
+"did you leave a raccoon at my office",
+"the school called. they said you're my emergency contact??",
+"please explain the 14 pizzas.",
+"hi honey it's dad. new phone. new me.",
+"i'm in the vents. which way to the kitchen",
+"so are we still doing the thing on saturday or",
+"why is there a bouncy castle in my driveway",
+"your cousin says you owe him a canoe",
+"i have 3 minutes of battery left. what do i do with the fish",
+"i told everyone you were bringing dessert",
+"code red. grandma found the group chat.",
+"i'm at the airport. you said you'd be here in a giraffe costume",
+"the hot tub is now everyone's problem",
+"we found the missing lasagna",
+"what's your policy on ghosts",
+"the birthday clown is asking for you by name",
+"how do i get glitter out of a dog",
+"we're 40 minutes into the film and nobody knows what's happening",
+"the trivia team needs a name in 30 seconds",
+"one word. go.",
+"there's a goose situation.",
+"why did you rate my sandwich",
+"guess who's in your backyard",
+"i have the sandwich. now what",
+"there's a stranger at the door with a cake and your name on it",
+"the vet says it wasn't a normal amount of cheese",
+"i'm your secret santa and i need a hint",
+"someone in this house ate the last one and i will find them"
+],
+12:[
+"we're all in the group chat waiting for your apology",
+"hey, quick question. how flammable is a trampoline",
+"i saw what you did at the buffet.",
+"you left your keys, your jacket, and something alive in my car",
+"the neighbours signed a petition about you. want the details?",
+"hey, does your family always do that at dinner or was that for me",
+"so, funny story about your car.",
+"hi! it's your new manager. someone said you're the one for karaoke",
+"do NOT come home right now. everything is fine but do not come home",
+"why does my mum have your address",
+"you're on the news. minor thing.",
+"the wedding is off. bring snacks.",
+"hey, i'm the guy from the bus. you dropped a live crab",
+"i named the hamster after you. hope that's chill",
+"your mum just added me to a group called 'THE PLAN'",
+"someone put my bike on the roof. i think you know who.",
+"so what's your excuse this time",
+"hi it's your neighbour. your smoke alarm has been singing since tuesday",
+"we're voting on you right now. any last words?",
+"i can't find the exit and i'm in your house",
+"your uncle wants to know if you're 'still doing that thing'",
+"the group is asking why you left the zoo early",
+"please confirm you are not currently in a fountain",
+"the whole family is here. mum says you know why.",
+"how much do you know about horses. be honest",
+"you were supposed to stop the sprinklers",
+"i'm hiding in a cupboard at a party. talk me through it",
+"we've got 10 minutes to fix this. ideas?",
+"i'm holding a very large fish and thinking of you",
+"we drew names and you got the weird one",
+"did you or did you not put a hat on the statue",
+"you're 3 hours late and the karaoke list is closed",
+"there is a sheep in the car park and everyone is looking at me",
+"the bins. it's about the bins."
+],
+14:[
+"everyone's going and i said i'd ask you first",
+"i've been added to a group chat with people i don't know",
+"my crush replied with one letter. analyse it.",
+"i've got a haircut appointment and i'm panicking",
+"there's a party and i've been told to bring 'vibes'",
+"i sent a message to the wrong chat. it's mildly bad.",
+"my mum wants to meet my friends. how do i survive",
+"revision is going great (i have opened one book)",
+"someone said my playlist was 'interesting'",
+"i'm at the shop with £6 and big ambitions",
+"my form tutor wants a word and i don't know which word",
+"we're doing a group project and i'm the only one working",
+"someone put me forward for the school council",
+"i said i could do a backflip. they want the backflip.",
+"my dad has learned how to use emojis",
+"the bus left without me and i'm being brave about it",
+"i told them i've seen that film. i have not seen that film.",
+"my phone's on 4% and my mum's calling",
+"i've been asked to explain the meme to a teacher",
+"there's a rumour about me and it's not even a good one",
+"i've got a shift at the family thing and i want out",
+"i'm meeting the parents in 5 minutes. quick, personality tips",
+"i've been sat next to my ex in maths",
+"my sister read my messages and now she's negotiating"
+],
+16:[
+"so about last night. how much do you remember",
+"i've made a decision about my hair and i need you to be supportive",
+"my ex is at this wedding. plan?",
+"my boss just added me on instagram",
+"i quit. tell me i was right.",
+"my flatmate labelled the milk again",
+"the group chat is planning something and i can't tell if it's a joke",
+"i've been on this date for 12 minutes. rate my exit strategies",
+"i sent that text to the wrong person and it's bad",
+"our flight's delayed 6 hours and the bar is open",
+"the neighbours are having a party. join or complain?",
+"i just spent an unreasonable amount of money. defend me.",
+"my dating app bio needs one line. go.",
+"i've been in this meeting for 90 minutes and said nothing",
+"i'm at a party where i know exactly one person and it's not you",
+"someone put my name down for karaoke and i'm going to find them",
+"i said i'd host and now 14 people are coming",
+"i've been on hold for 47 minutes. keep me alive.",
+"my sister's new partner just asked about my 'career plan'",
+"i've got one clean shirt and three days left",
+"do i text them or do i log off forever",
+"i'm at the gym and i've made a terrible mistake",
+"my dad has discovered voice notes"
+],
+18:[
+"i'm three drinks in and i've been asked to make a speech",
+"i'm at a work do and someone said 'let's do shots'",
+"my mother-in-law is 'just passing by'",
+"the hen do has a theme and the theme is chaos",
+"we're at the point of the argument where someone has to apologise",
+"the bill's come and someone's suggesting we split it evenly",
+"i've got a hangover and a 9am. talk me into it.",
+"my landlord has 'a few questions' about the weekend",
+"i've told my boss i'm working from home. i am at a beach.",
+"the taxi driver has asked how the night went. short version?",
+"i've been volunteered to give the best man speech",
+"my card got declined in front of everyone",
+"someone's brought a guitar to the party. intervene?",
+"i've agreed to a 'quick one' and it is now 11pm",
+"the in-laws have booked a two week holiday with us",
+"i've got a wedding, a birthday and a funeral this weekend. same day.",
+"my new colleague has asked if it's always like this here",
+"i've been awake for 20 hours and i'm making decisions"
+]};
+
+const REPLIES = {
+6:[
+"new phone, who dis","boop","that's a job for a grown-up","i'm bringing my dog",
+"i'll allow it","absolutely not, and here's why: no","put the frog back",
+"the frog stays","give it a hat","name it Kevin","it's already called Kevin",
+"Kevin did this","ask the cat","the cat said no","the cat is in charge now",
+"i'm eating crisps about it","yes but only if there's cake","no cake, no deal",
+"i only came for the cake","i ate the cake. next question.","bring snacks and a torch",
+"i've got a bucket","we need a bigger bucket","we need a smaller worm",
+"the worm started it","i'm rooting for the worm","run","walk. calmly. but run.",
+"hide. i'm coming.","i'm behind you","don't turn around","look up","look down",
+"that was NOT me","yeah that was me","prove it","i've made a drawing about this",
+"i've made a spreadsheet","the spreadsheet says no","let me ask my mum",
+"mum says yes","mum says absolutely not","my sister did it","my brother did it",
+"the dog did it","the dog would never","grandma did it",
+"it was grandma. it's always grandma.","i'm telling everyone",
+"i'm telling nobody. i'm an angel.","one word: worms","two words: more worms",
+"marshmallows fix everything","have you tried marshmallows",
+"i'll be there in 5. it will be 45.","i'm in a tree",
+"i'm in the fort and you can't come in","the password is 'banana'","wrong password",
+"say the magic word","please","abracadabra","boing",
+"i'll handle it with a song","i've written a song about this",
+"someone hand me a microphone","this is now everyone's problem",
+"i'm going to need a picture","no pictures","i'm bringing the good chair",
+"put a hat on it. problem solved.","the hat stays","cool cool cool cool",
+"sounds fake but okay","i knew this day would come","glitter. lots of glitter.",
+"i'll trade you a sticker for it","deal","no deal","i've got a guy for that",
+"i AM the guy for that","zoom zoom","i'm already outside"
+],
+8:[
+"nope","yep","maybe. probably. no.","that's a you problem",
+"i'll swap you for a biscuit","two biscuits or no deal","tell the teacher",
+"do NOT tell the teacher","i'm getting my brother","i'm getting my sister",
+"my mum knows the rules on this","that's illegal in this house",
+"i've drawn a diagram","have you tried turning it off and on",
+"put it in a bucket","put a blanket on it","give it a name and move on",
+"call it Steve","Steve wouldn't do that","that's a Steve move",
+"i'll bring my football","we'll need more string","tape fixes everything",
+"more tape","that's not what glue is for","i'm telling the dog",
+"the dog agrees with me","the cat disagrees, obviously",
+"just be cool about it","you have never once been cool about it",
+"pretend it never happened","practise in the mirror first",
+"say it fast and walk away","act natural","too natural, calm down",
+"i'll cover for you","you owe me for this","i've already forgotten",
+"say you were helping","technically true","that's my final answer",
+"phone a friend","ask the audience","50/50",
+"i'm going with my gut and my gut is hungry"
+],
+10:[
+"i've been asleep since march","wrong number but go on","this is the police",
+"gonna need that in writing","i was raised by geese so",
+"already handled it. badly, but handled.","put grandma on",
+"i'm eating. call the other guy.","not my crab","say less. bringing 40 lemons.",
+"i think you have me confused with someone competent","hard yes","hard no","medium no",
+"give me 20 minutes and a ladder","define 'alive'","i'm literally in a tree",
+"let me check with my mother","this is why we don't invite you",
+"i'm on it. i'm not, but i'm on it.","you have reached my voicemail. beep.",
+"explain it to me like i'm a golden retriever","we don't talk about the buffet",
+"which one is the normal spoon","unfortunately i'm allergic","unfortunately i'm free",
+"i've decided to trust you","wrong. try again.","just tell them it was the dog",
+"put it back exactly how you found it","burn it. respectfully.",
+"no thoughts. head empty. bringing snacks.","why is it always me",
+"you're the third person to text me this today","read it. loved it. no.",
+"not legally, no","technically legal","i'll bring the shovel. i have a shovel.",
+"why do you have my number","how did you get this number","ask the twins",
+"the twins can't be trusted","i'd die for you but i won't drive there",
+"i can be there in 3 business days","sounds like a tomorrow problem",
+"i support you, from here","sending a stranger in my place","i'm bringing my mum",
+"can i bring 6 people","does it have to be a goat","it's always a goat with you",
+"i'm not qualified but i am available","wear something you can run in",
+"bring a towel. trust me.","no notes","several notes","one note: no",
+"put the fish down","keep the fish","the fish stays with me"
+],
+12:[
+"i've never met you in my life","we've met. that's the problem.",
+"you were at my wedding","you weren't invited to my wedding",
+"this is her dad. she's grounded.","this is her mother.",
+"wrong number, but you sound great","no photos. i know what you do with photos.",
+"screenshotting this for the group chat","the group chat has questions",
+"the group chat has voted no","i've forwarded this to everyone",
+"leaving this on read for exactly one hour","typing… typing… typing…",
+"sorry, just seeing this (2 years later)","my thumbs are wet, one sec",
+"in a meeting. the meeting is a nap.","can't talk, being chased",
+"can't talk, at a wedding. not mine.","can't talk, holding a ladder",
+"at the shop. what aisle is a canoe in","i already bought the canoe",
+"i'll trade you a canoe for silence",
+"everything is fine and i'm going to need you to believe that",
+"nothing is fine but i look great","give me the worst option first",
+"what's option C","there is no option C","i'm option C",
+"put me on speaker. i want everyone to hear this.",
+"no. and tell them i said it like that.","i'd like to speak to whoever's in charge",
+"nobody is in charge and it shows","i'm on my way with a plan and a bucket",
+"start without me","do NOT start without me","i've told six people already, sorry",
+"is there a version of this where i stay in bed","will there be cake",
+"the cake was a group effort","blame me. i've got nothing left to lose.",
+"i'm choosing chaos but polite chaos","i'm choosing to log off",
+"i've done the maths and it's bad","i can't do maths","put the trampoline down",
+"the trampoline is now a lifestyle","everyone stay calm and hand me the hose",
+"we need a bigger hose","the goose started it","i'm rooting for the goose",
+"you're on your own with the goose","just be normal about it",
+"i physically cannot be normal about this","smile and reverse slowly",
+"tell them i have a thing","i've got a thing. i always have a thing.",
+"i'll pay you to stop texting","£4 and a sandwich","yes chef",
+"abracadabra, i'm not coming","the dog says absolutely not",
+"let me put on trousers and i'll think about it","no trousers, no plans",
+"i'm already there. look behind you.","this is already everyone's problem",
+"why is there always a raccoon","the raccoon has a name and it's Kevin",
+"leave Kevin out of this","it was already wearing the hat",
+"and i'd do it again","would you though","i'm telling your mum",
+"everyone knows. that's the issue."
+],
+14:[
+"absolutely not, and i've thought about it","say you're busy. you're not, but say it.",
+"lie a little","lie a lot","open with a joke, close with a run",
+"reply in three words maximum","one word. mysterious. devastating.",
+"leave them on read, it builds character","double text, i believe in you",
+"do NOT double text","send the voice note, ruin your life",
+"post it and see what happens","delete it in 20 minutes",
+"that's a screenshot moment","i've saved it forever",
+"put your phone down and go outside","touch grass, respectfully",
+"you're overthinking, but keep going","tell them it was a group decision",
+"blame the wifi","blame the autocorrect","blame me, it's fine",
+"i'll take the hit on this one","we're both in trouble now",
+"act like you meant it","own it. loudly.","deny it. calmly.",
+"whatever you do, don't explain","explain everything, at speed",
+"the vibes are off and i'm leaving","the vibes are immaculate, stay",
+"i'm getting the snacks and returning","i'll be there in spirit and nothing else",
+"send me a photo of the situation","i need context and i need it now",
+"i've read it four times and i'm still confused",
+"tell them your friend said no (i'm the friend)","i'm the friend who said no",
+"give me one hour and a plan","we're not doing that","we're absolutely doing that",
+"this is going in the group chat","i'm renaming the group chat after this",
+"you have my permission and no support","full support, zero involvement",
+"i'll drive, you explain","you drive, i'll panic","this is a two-person mistake",
+"be normal. BE NORMAL."
+],
+16:[
+"absolutely feral behaviour and i respect it","that's a tomorrow problem",
+"log off. immediately.","block, delete, move house","i'm going to need a receipt",
+"split it properly, i had a salad","i had two salads and a water",
+"order the expensive one, they're paying","never explain, never apologise",
+"apologise. immediately. with flowers.","flowers won't fix this",
+"flowers fix everything","deny everything","admit everything, but charmingly",
+"say it was autocorrect","blame the group chat","this is going in the eulogy",
+"you're doing great, sweetie","that's a therapist question",
+"i'm going to need to see the texts","send the texts","do NOT send the texts",
+"unsend it. UNSEND IT.","too late, they've read it","reply in 3 business days",
+"new number, new me","i'll pretend to phone you with an emergency",
+"say your dog is unwell","the dog is unwell. always.",
+"i'm coming in hot with a bad idea","walk it off",
+"drink water. you won't, but drink water.","eat something beige",
+"get the big breakfast","stand in a corner and look mysterious",
+"find the dog at the party. befriend the dog.","talk to the one holding the crisps",
+"leave in 20 minutes, no notes","leave now, blame me",
+"stay. it's about to get good.","i've done the maths and we can't afford it",
+"buy it. life is short.","return it. life is long.",
+"that's a personality, not a purchase","tell them the truth, it'll confuse them"
+],
+18:[
+"one more won't hurt (it will)","send a voice note. chaos.",
+"we're getting a taxi and we're not talking about it","i'm already in the taxi",
+"i've been in the taxi for an hour","i'm ordering you a taxi and a kebab",
+"this is why we're friends","this is why nobody trusts us",
+"we don't talk about the wedding","we never speak of this again",
+"i've got a spare room and no questions","do it and text me after",
+"don't do it and text me anyway","put your phone in a drawer",
+"i'm confiscating your phone","say you're driving","say you're already home",
+"i've decided for you: no","i've decided for you: obviously yes",
+"pretend you didn't see it","you saw it. we all saw it.",
+"screenshot, then panic","panic first, screenshot after",
+"lie. small lie. tasteful lie.","you've earned it and i've decided",
+"that's a 'me' problem now","i'm billing you for this conversation",
+"invoice sent","my rate has gone up","take the afternoon. take the week.",
+"call in sick. be convincing.","be less convincing, that was too much",
+"do not cry, they'll enjoy it","smile like nothing happened",
+"nothing happened. correct.","i've been awake too long for this",
+"we're both making bad choices and i'm fine with it","see you at the debrief",
+"i'll allow one bad decision per night","that was the bad decision"
+]};
+
+const STOPS = [6,8,10,12,14,16,18];
+const WORD = { 6:'silly', 8:'playground', 10:'family', 12:'cheeky',
+               14:'teen', 16:'grown-up', 18:'no filter' };
+const deckFor = (age,table) => STOPS.filter(s=>s<=age).flatMap(s=>table[s]);
+
+/* ============ helpers ============ */
+const app = document.getElementById('app');
+const shuffle = a => { for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; };
+const esc = s => String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const mkCode = () => Array.from({length:4},()=>CHARS[Math.floor(Math.random()*CHARS.length)]).join('');
+const PREFIX = 'npwd8-';
+const LANURL = "__LANURL__";                       // serve.py stamps in the wifi address
+const SHAREURL = LANURL.indexOf('__')<0 ? LANURL : location.origin;
+const MAXP = 10, HAND = 7;
+const BOTS = ['Nan','Dave','Bex','Milo'];
+
+let UI = { screen:'home', name:localStorage.getItem('npwd_name')||'', code:'',
+           age:12, small:true, target:5, sel:null, draft:'', err:'', busy:'', showCode:false };
+let V = null;
+let peer = null, isHost = false, SOLO = false, myCode = '', hostConn = null, tries = 0;
+const conns = {};
+let rooms = [], roomPoll = null, beat = null, botTimer = null, botKey = '';
+
+/* ============ game (host side) ============ */
+let G = null;
+function newGame(age,target,small,hostName,bots){
+  G = { phase:'lobby', age, target, small, round:0, judge:0, prompt:'',
+        subs:[], reveal:[], winner:null, deck:[], discard:[], prompts:[],
+        players:[{ id:'HOST', name:hostName, score:0, hand:[] }] };
+  (bots||[]).forEach((n,i)=>G.players.push({ id:'BOT'+i, name:n, score:0, hand:[], bot:true }));
+  G.deck = shuffle(deckFor(age,REPLIES));
+  G.prompts = shuffle(deckFor(age,PROMPTS));
+}
+function draw(){
+  if(!G.deck.length) G.deck = shuffle(G.discard.splice(0));
+  if(!G.deck.length) G.deck = shuffle(deckFor(G.age,REPLIES));
+  return G.deck.pop();
+}
+function drawPrompt(){
+  if(!G.prompts.length) G.prompts = shuffle(deckFor(G.age,PROMPTS));
+  return G.prompts.pop();
+}
+function minPlayers(){ return G.small ? 2 : 5; }
+/* compose = the phone-owner types the opening text instead of drawing one.
+   Happens on the first round of a game; after that the deck takes over. */
+function beginRound(compose){
+  G.round++;
+  G.players.forEach(p=>{ while(p.hand.length<HAND) p.hand.push(draw()); });
+  G.subs = []; G.reveal = []; G.winner = null;
+  UI.sel = null; UI.draft = '';
+  if(compose){ G.prompt = ''; G.phase = 'compose'; }
+  else { G.prompt = drawPrompt(); G.phase = 'play'; }
+  broadcast();
+}
+function setPrompt(id,text){
+  if(G.phase!=='compose') return;
+  if(!G.players[G.judge] || G.players[G.judge].id!==id) return;
+  const t = String(text||'').trim().slice(0,120);
+  G.prompt = t || drawPrompt();
+  G.phase = 'play'; broadcast();
+}
+function doSubmit(id,i){
+  if(G.phase!=='play') return;
+  const p = G.players.find(x=>x.id===id);
+  if(!p || p===G.players[G.judge] || G.subs.some(s=>s.id===id)) return;
+  i = Number(i);
+  if(!(i>=0 && i<p.hand.length)) return;
+  G.subs.push({ id, name:p.name, card:p.hand.splice(i,1)[0] });
+  if(G.subs.length >= G.players.length-1) reveal();
+  broadcast();
+}
+function reveal(){ if(!G.subs.length) return; G.reveal = shuffle(G.subs.slice()); G.phase='judge'; }
+function doPick(i){
+  if(G.phase!=='judge' || !G.reveal[i]) return;
+  G.winner = G.reveal[i];
+  const w = G.players.find(p=>p.id===G.winner.id);
+  if(w) w.score++;
+  G.subs.forEach(s=>G.discard.push(s.card));
+  G.phase = (w && w.score>=G.target) ? 'over' : 'result';
+  broadcast();
+}
+function doNext(){ if(G.phase!=='result') return;
+  G.judge = (G.judge+1)%G.players.length; beginRound(false); }
+/* Host moved the slider: new decks, and every hand binned so nobody holds
+   a card from the wrong age group. */
+function setAge(a){
+  if(!G || !WORD[a] || a===G.age) return;
+  G.age = a;
+  G.deck = shuffle(deckFor(a,REPLIES));
+  G.prompts = shuffle(deckFor(a,PROMPTS));
+  G.discard = []; G.players.forEach(p=>{ p.hand = []; });
+  if(G.phase==='lobby'){ broadcast(); beatRoom(); }
+  else { botKey=''; beginRound(G.phase==='compose'); }
+}
+function addPlayer(id,name){
+  name = String(name||'').slice(0,14).trim() || 'Player';
+  const seat = G.players.find(p=>p.name.toLowerCase()===name.toLowerCase() &&
+    p.id!=='HOST' && !p.bot && !(conns[p.id]&&conns[p.id].open));
+  if(seat){ seat.id = id; broadcast(); return; }
+  if(G.players.length>=MAXP){ send(id,{ t:'err', m:'That room is full ('+MAXP+' players).' }); return; }
+  while(G.players.some(p=>p.name.toLowerCase()===name.toLowerCase())) name += '2';
+  const p = { id, name, score:0, hand:[] };
+  if(G.phase!=='lobby') while(p.hand.length<HAND) p.hand.push(draw());
+  G.players.push(p);
+  broadcast(); beatRoom();
+}
+const live = p => p.id==='HOST' || !!p.bot || !!(conns[p.id] && conns[p.id].open);
+
+function scheduleBots(){
+  if(!SOLO || !G) return;
+  const key = G.phase+':'+G.round+':'+G.subs.length;
+  if(key===botKey) return;
+  botKey = key; clearTimeout(botTimer);
+  const judge = G.players[G.judge];
+  if(G.phase==='compose' && judge.bot){
+    botTimer = setTimeout(()=>setPrompt(judge.id, drawPrompt()), 1200);
+  } else if(G.phase==='play'){
+    const bot = G.players.find(p=>p.bot && p!==judge && !G.subs.some(s=>s.id===p.id));
+    if(bot) botTimer = setTimeout(()=>doSubmit(bot.id, Math.floor(Math.random()*bot.hand.length)),
+      600+Math.random()*1000);
+  } else if(G.phase==='judge' && judge.bot){
+    botTimer = setTimeout(()=>doPick(Math.floor(Math.random()*G.reveal.length)), 1600);
+  }
+}
+
+function viewFor(p){
+  const judge = G.players[G.judge] || G.players[0];
+  const isJudge = p===judge;
+  const mine = G.subs.some(s=>s.id===p.id);
+  const showAll = G.phase==='judge' || G.phase==='result' || G.phase==='over';
+  return {
+    phase:G.phase, code:myCode, you:p.name, host:p.id==='HOST', solo:SOLO,
+    round:G.round, target:G.target, age:G.age, small:G.small, min:minPlayers(),
+    judge:judge?judge.name:'', isJudge, prompt:G.prompt,
+    room:(G.players[0]?G.players[0].name:'A')+'’s room',
+    hand:(G.phase==='play' && !isJudge && !mine) ? p.hand.slice() : null,
+    sent:mine,
+    waiting:G.players.filter(q=>q!==judge && !G.subs.some(s=>s.id===q.id) && live(q)).map(q=>q.name),
+    pending:G.players.filter(q=>q!==judge && !G.subs.some(s=>s.id===q.id)).length,
+    reveal: showAll ? G.reveal.map(r=>({ name:r.name, card:r.card })) : null,
+    winner: G.winner ? { name:G.winner.name, card:G.winner.card } : null,
+    scores:G.players.map(q=>({ name:q.name, score:q.score, j:q===judge, on:live(q), bot:!!q.bot })),
+    origin:SHAREURL
+  };
+}
+function send(id,msg){ const c = conns[id]; if(c && c.open){ try{ c.send(msg); }catch(e){} } }
+function broadcast(){
+  if(!G) return;
+  G.players.forEach(p=>{
+    if(p.id==='HOST'){ V = viewFor(p); render(); }
+    else if(!p.bot) send(p.id, { t:'view', v:viewFor(p) });
+  });
+  if(SOLO) scheduleBots();
+}
+
+/* ============ finding rooms on the wifi ============ */
+function beatRoom(){
+  if(!G || SOLO || !myCode) return;
+  fetch('/api/rooms',{ method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ id:PREFIX+myCode, name:(G.players[0].name||'Someone')+"'s room",
+      ages:G.age+'+', players:G.players.length, phase:G.phase }) }).catch(()=>{});
+}
+function dropRoom(){
+  if(!myCode || SOLO) return;
+  fetch('/api/rooms',{ method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ id:PREFIX+myCode, close:true }) }).catch(()=>{});
+}
+window.addEventListener('pagehide',()=>{ if(myCode && !SOLO)
+  navigator.sendBeacon('/api/rooms', JSON.stringify({ id:PREFIX+myCode, close:true })); });
+function startPoll(){
+  if(roomPoll) return;
+  const tick = ()=>fetch('/api/rooms').then(r=>r.json()).then(d=>{
+    const next = (d.rooms||[]).filter(r=>r.id!==PREFIX+myCode);
+    const changed = JSON.stringify(next)!==JSON.stringify(rooms);
+    rooms = next;
+    if(changed && !V && !UI.busy) render();
+  }).catch(()=>{ rooms = []; });
+  tick(); roomPoll = setInterval(tick, 2500);
+}
+function stopPoll(){ clearInterval(roomPoll); roomPoll = null; }
+
+/* ============ starting / joining ============ */
+function readName(fallback){
+  const n = app.querySelector('#nm');
+  if(n && n.value.trim()){ UI.name = n.value.trim().slice(0,14); localStorage.setItem('npwd_name', UI.name); }
+  return UI.name.trim() || fallback;
+}
+function startSolo(){
+  const me = readName('You');
+  SOLO = true; isHost = true; myCode = ''; stopPoll(); UI.err='';
+  newGame(UI.age, UI.target, true, me, BOTS);
+  botKey = ''; beginRound(true);
+}
+function hostRoom(){
+  const me = readName('Host');
+  isHost = true; SOLO = false; myCode = mkCode();
+  UI.busy = 'Opening your room…'; UI.err=''; UI.showCode=false; render();
+  newGame(UI.age, UI.target, UI.small, me);
+  peer = new Peer(PREFIX+myCode, { debug:0 });
+  peer.on('open', ()=>{
+    UI.busy=''; stopPoll();
+    beatRoom(); clearInterval(beat); beat = setInterval(beatRoom, 4000);
+    broadcast();
+  });
+  peer.on('connection', c=>{
+    conns[c.peer] = c;
+    c.on('data', d=>{
+      if(!d || !d.t) return;
+      if(d.t==='join') addPlayer(c.peer, d.name);
+      if(d.t==='prompt') setPrompt(c.peer, d.text);
+      if(d.t==='submit') doSubmit(c.peer, d.i);
+      if(d.t==='pick' && G.players[G.judge] && G.players[G.judge].id===c.peer) doPick(d.i);
+      if(d.t==='next' && G.players[G.judge] && G.players[G.judge].id===c.peer) doNext();
+    });
+    c.on('close', ()=>{ delete conns[c.peer]; broadcast(); });
+    c.on('error', ()=>{ delete conns[c.peer]; broadcast(); });
+  });
+  peer.on('error', e=>{
+    if(e.type==='unavailable-id' && tries++ < 6){ try{peer.destroy()}catch(_){} hostRoom(); return; }
+    UI.busy=''; UI.err='Could not open the room ('+e.type+'). Check the internet and try again.';
+    render();
+  });
+}
+function joinRoom(id,label){
+  const target = id || (PREFIX+UI.code);
+  const me = readName('Player');
+  isHost = false; SOLO = false; stopPoll();
+  UI.busy = 'Joining '+(label||UI.code)+'…'; UI.err=''; render();
+  peer = new Peer({ debug:0 });
+  peer.on('open', ()=>{
+    hostConn = peer.connect(target, { reliable:true });
+    hostConn.on('open', ()=>{ UI.busy=''; hostConn.send({ t:'join', name:me }); });
+    hostConn.on('data', d=>{
+      if(d && d.t==='view'){ V = d.v; UI.busy=''; render(); }
+      if(d && d.t==='err'){ V=null; UI.busy=''; UI.err=d.m; UI.screen='home'; startPoll(); render(); }
+    });
+    hostConn.on('close', ()=>{ UI.err='Lost the connection to the host.'; V=null;
+      UI.screen='home'; startPoll(); render(); });
+    hostConn.on('error', ()=>{ UI.busy=''; UI.err='Could not reach that room.'; render(); });
+  });
+  peer.on('error', e=>{
+    UI.busy='';
+    UI.err = e.type==='peer-unavailable' ? 'That room has closed. Pick another one.'
+           : 'Connection problem ('+e.type+').';
+    UI.screen='home'; startPoll(); render();
+  });
+}
+function act(msg){
+  if(isHost){
+    if(msg.t==='prompt') setPrompt('HOST', msg.text);
+    if(msg.t==='submit') doSubmit('HOST', msg.i);
+    if(msg.t==='pick') doPick(msg.i);
+    if(msg.t==='next') doNext();
+  } else if(hostConn && hostConn.open) hostConn.send(msg);
+}
+function leave(){
+  dropRoom();
+  try{ if(peer) peer.destroy(); }catch(e){}
+  clearInterval(beat); beat=null; clearTimeout(botTimer); botTimer=null; botKey='';
+  peer=null; hostConn=null; isHost=false; SOLO=false; myCode=''; G=null; V=null;
+  Object.keys(conns).forEach(k=>delete conns[k]);
+  UI.screen='home'; UI.busy=''; UI.err=''; UI.sel=null; UI.showCode=false;
+  startPoll(); render();
+}
+
+/* ============ screens ============ */
+let lastPhase = '';
+const scoreRow = v => '<div class="scores">'+v.scores.map(s=>
+  '<span class="pill '+(s.j?'j':'')+' '+(s.on?'':'off')+'">'+esc(s.name)+(s.bot?' 🤖':'')+
+  ' <b>'+s.score+'</b>'+(s.j?' 📱':'')+'</span>').join('')+'</div>';
+const promptBub = v => '<div class="thread"><div class="from">Unknown number</div>'+
+  '<div class="bub in">'+esc(v.prompt)+'</div></div>';
+const answer = (r,i,tappable,won) => (tappable
+  ? '<button class="ans" data-w="'+i+'">' : '<div class="ans'+(won?'':' pick')+'">')+
+  '<span class="who">'+esc(r.name)+'</span><span class="msg">'+esc(r.card)+'</span>'+
+  (tappable ? '</button>' : '</div>');
+function slider(age){
+  return '<div class="sl"><div class="val"><span class="dim">Ages</span>'+
+    '<span id="agelab"><b>'+age+'+</b> <span class="dim">'+esc(WORD[age])+'</span></span></div>'+
+    '<input type="range" id="agesl" min="0" max="6" step="1" value="'+STOPS.indexOf(age)+'">'+
+    '<div class="ticks">'+STOPS.map(s=>'<span>'+s+'</span>').join('')+'</div></div>';
+}
+
+function render(){
+  let h = '';
+  const err = UI.err ? '<div class="warn">'+esc(UI.err)+'</div>' : '';
+
+  if(UI.busy){
+    h = '<div class="grow"></div><div class="center"><div class="spin"></div>'+
+        '<p class="dim">'+esc(UI.busy)+'</p></div>'+err+
+        '<div class="grow"></div><button class="btn ghost" id="leave">Back</button>';
+  }
+  else if(!V){
+    if(UI.screen==='home'){
+      h = '<h1>Wrong Number</h1>'+
+      '<input id="nm" maxlength="14" placeholder="your name" autocomplete="off" '+
+        'autocapitalize="words" spellcheck="false" value="'+esc(UI.name)+'">'+
+      slider(UI.age)+
+      '<div class="two">'+
+        '<div class="opt '+(UI.small?'on':'')+'" data-sm="1">2 – 4<small>players</small></div>'+
+        '<div class="opt '+(UI.small?'':'on')+'" data-sm="0">+5<small>players</small></div>'+
+      '</div>'+err+
+      '<button class="btn" id="mkhost">Open a room</button>'+
+      '<button class="btn ghost" id="solo">Play on my own</button>'+
+      '<h2>Rooms on this wifi</h2>'+
+      (rooms.length
+        ? '<div class="hand">'+rooms.map(r=>'<button class="card" data-room="'+esc(r.id)+
+            '" data-label="'+esc(r.name)+'"><b>'+esc(r.name)+'</b><br><span class="dim">'+
+            esc(r.ages)+' · '+r.players+' here'+(r.phase==='lobby'?', waiting':', playing')+
+            '</span></button>').join('')+'</div>'
+        : '<p class="dim center">looking…</p>')+
+      '<button class="link" id="mkjoin">join by code instead</button>';
+    }
+    if(UI.screen==='join'){
+      h = '<h2>Your name</h2><input id="nm" maxlength="14" placeholder="your name" '+
+        'autocomplete="off" value="'+esc(UI.name)+'">'+
+      '<h2>Room code</h2><input id="cd" class="codein" maxlength="4" placeholder="––––" '+
+        'autocomplete="off" value="'+esc(UI.code)+'">'+
+      '<div class="grow"></div>'+err+
+      '<button class="btn" id="join" '+(UI.code.length===4?'':'disabled')+'>'+
+        (UI.code.length===4?'Join game':'Enter the 4 letters')+'</button>'+
+      '<button class="btn ghost" id="leave">Back</button>';
+    }
+  }
+  else {
+    const v = V;
+    const bar = '<div class="bar"><span>'+esc(v.solo?'on your own':v.room)+'</span>'+
+      '<span>'+v.age+'+ · first to '+v.target+'</span></div>';
+
+    if(v.phase==='lobby'){
+      h = bar+'<div class="center" style="padding:14px 0"><div class="dim">room open</div>'+
+      '<div class="big">'+esc(v.room)+'</div></div>'+
+      (v.host?'<p class="dim center">Everyone opens <b>'+esc(v.origin)+
+        '</b> and taps your room.</p>':'')+
+      '<h2>'+v.scores.length+' of '+MAXP+' here</h2><div class="hand">'+
+        v.scores.map(s=>'<div class="card">'+esc(s.name)+
+          (s.name===v.you?' <span class="dim">(you)</span>':'')+'</div>').join('')+'</div>'+
+      (v.host
+        ? slider(v.age)+
+          '<div class="two">'+[3,5,7].map(t=>'<div class="opt '+(v.target===t?'on':'')+
+            '" data-t="'+t+'">first to '+t+'</div>').join('')+'</div>'+
+          '<div class="two">'+
+            '<div class="opt '+(v.small?'on':'')+'" data-sm="1">2 – 4<small>players</small></div>'+
+            '<div class="opt '+(v.small?'':'on')+'" data-sm="0">+5<small>players</small></div>'+
+          '</div>'
+        : '<p class="dim center">'+v.age+'+ cards · first to '+v.target+'</p>')+
+      '<div class="grow"></div>'+
+      (v.host
+        ? '<button class="btn" id="start" '+(v.scores.length>=v.min?'':'disabled')+'>'+
+            (v.scores.length>=v.min ? 'Start game'
+              : 'Need '+v.min+' players (have '+v.scores.length+')')+'</button>'+
+          (UI.showCode
+            ? '<div class="center"><div class="dim">code for anyone not on this wifi</div>'+
+              '<div class="code">'+esc(v.code)+'</div>'+
+              '<button class="link" id="cpcode">copy</button></div>'
+            : '<button class="btn ghost" id="mkcode">MAKE CODE</button>')
+        : '<p class="dim center">waiting for the host to start…</p>')+
+      '<button class="btn ghost" id="leave">Leave</button>';
+    }
+
+    if(v.phase==='compose'){
+      h = bar+scoreRow(v)+(v.isJudge
+        ? '<p class="dim center">round '+v.round+' · <b>you\'re</b> the wrong number 📵</p>'+
+          '<h2>Type the first text</h2>'+
+          '<input id="txt" maxlength="120" autocomplete="off" value="'+esc(UI.draft)+'" '+
+            'placeholder="hey it\'s me, don\'t tell your mum">'+
+          '<p class="dim">Everyone else has to reply to this one. Make it strange.</p>'+
+          '<div class="grow"></div>'+
+          '<button class="btn" id="sendtxt" '+(UI.draft.trim()?'':'disabled')+'>Send to everyone →</button>'+
+          '<button class="link" id="rand">or use a random text</button>'
+        : '<div class="grow"></div><div class="center" style="padding:20px 0">'+
+          '<div class="dim">'+esc(v.judge)+' is writing the first text…</div>'+
+          '<div class="big">📵</div></div><div class="grow"></div>');
+    }
+
+    if(v.phase==='play'){
+      if(v.isJudge){
+        h = bar+scoreRow(v)+'<p class="dim center">round '+v.round+
+          ' · <b>your</b> phone. read it out.</p>'+promptBub(v)+
+          '<p class="dim center">'+(v.waiting.length
+            ? 'waiting on '+v.waiting.map(esc).join(', ')
+            : 'everyone\'s replied…')+'</p><div class="grow"></div>';
+      } else if(v.hand){
+        h = bar+'<p class="dim center">'+esc(v.judge)+'\'s phone · pick your reply</p>'+
+          promptBub(v)+'<div class="hand">'+v.hand.map((c,i)=>
+            '<button class="card '+(UI.sel===i?'sel':'')+'" data-c="'+i+'">'+esc(c)+
+            '</button>').join('')+'</div>'+
+          '<button class="btn" id="send" '+(UI.sel===null?'disabled':'')+'>'+
+          (UI.sel===null?'Tap a card':'Send it →')+'</button>';
+      } else {
+        h = bar+scoreRow(v)+promptBub(v)+
+          '<div class="thread"><div class="bub out">sent ✓</div></div>'+
+          '<p class="dim center">'+(v.waiting.length
+            ? 'waiting on '+v.waiting.map(esc).join(', ') : 'everyone\'s in…')+
+          '</p><div class="grow"></div>';
+      }
+      if(v.host && v.pending>0 && !v.solo)
+        h += '<button class="link" id="force">deal without whoever\'s missing</button>';
+    }
+
+    if(v.phase==='judge'){
+      h = bar+scoreRow(v)+'<p class="dim center">'+(v.isJudge
+        ? 'read them out, then tap your favourite'
+        : esc(v.judge)+' is choosing…')+'</p>'+promptBub(v)+
+        '<div class="thread">'+v.reveal.map((r,i)=>answer(r,i,v.isJudge)).join('')+'</div>';
+    }
+
+    if(v.phase==='result'){
+      h = bar+scoreRow(v)+'<div class="center"><div class="dim">point to</div>'+
+        '<div class="big">'+esc(v.winner.name)+'</div></div>'+promptBub(v)+
+        '<div class="thread">'+answer(v.winner,0,false,true)+'</div><div class="grow"></div>'+
+        ((v.isJudge||v.solo)?'<button class="btn" id="next">Next round →</button>'
+          :'<p class="dim center">waiting for '+esc(v.judge)+'…</p>');
+    }
+
+    if(v.phase==='over'){
+      const board = v.scores.slice().sort((a,b)=>b.score-a.score);
+      h = bar+'<div class="center" style="padding:18px 0"><div class="dim">winner</div>'+
+        '<div class="big">🏆 '+esc(v.winner.name)+'</div></div>'+
+        '<div class="hand">'+board.map(s=>'<div class="card">'+esc(s.name)+
+          ' — <b>'+s.score+'</b></div>').join('')+'</div><div class="grow"></div>'+
+        (v.host?'<button class="btn" id="again">Play again</button>'
+               :'<p class="dim center">the host can start another…</p>')+
+        '<button class="btn ghost" id="leave">Leave</button>';
+    }
+    if(v.gone && v.gone.length) h += '<p class="dim center">offline: '+v.gone.map(esc).join(', ')+'</p>';
+  }
+
+  app.innerHTML = h;
+  const on = (s,e,f)=>app.querySelectorAll(s).forEach(n=>n.addEventListener(e,f));
+
+  const nm = app.querySelector('#nm');
+  if(nm) nm.addEventListener('input',()=>{ UI.name = nm.value;
+    localStorage.setItem('npwd_name', UI.name); });
+  const cd = app.querySelector('#cd');
+  if(cd) cd.addEventListener('input',()=>{
+    UI.code = cd.value.toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4);
+    cd.value = UI.code;
+    const b = app.querySelector('#join');
+    b.disabled = UI.code.length!==4;
+    b.textContent = UI.code.length===4 ? 'Join game' : 'Enter the 4 letters';
+  });
+  /* label follows the drag; the game only changes when you let go */
+  const sl = app.querySelector('#agesl');
+  if(sl){
+    sl.addEventListener('input',()=>{
+      UI.age = STOPS[+sl.value] || 12;
+      const l = app.querySelector('#agelab');
+      if(l) l.innerHTML = '<b>'+UI.age+'+</b> <span class="dim">'+esc(WORD[UI.age])+'</span>';
+    });
+    sl.addEventListener('change',()=>{ if(G && V) setAge(STOPS[+sl.value]); });
+  }
+
+  const txt = app.querySelector('#txt');
+  if(txt){
+    txt.addEventListener('input',()=>{
+      UI.draft = txt.value;
+      const b = app.querySelector('#sendtxt');
+      if(b) b.disabled = !UI.draft.trim();
+    });
+    txt.focus();
+    txt.setSelectionRange(txt.value.length, txt.value.length);
+  }
+  on('#sendtxt','click',()=>{ if(UI.draft.trim()) act({ t:'prompt', text:UI.draft.trim() }); });
+  on('#rand','click',()=>act({ t:'prompt', text:'' }));
+
+  on('#mkhost','click',hostRoom);
+  on('#solo','click',startSolo);
+  on('[data-room]','click',e=>joinRoom(e.currentTarget.dataset.room, e.currentTarget.dataset.label));
+  on('#mkjoin','click',()=>{ UI.screen='join'; UI.err=''; render(); });
+  on('#join','click',()=>joinRoom());
+  on('[data-sm]','click',e=>{ const small = e.currentTarget.dataset.sm==='1';
+    if(G){ G.small = small; broadcast(); } else { UI.small = small; render(); } });
+  on('[data-t]','click',e=>{ const t = +e.currentTarget.dataset.t;
+    if(G){ G.target = t; broadcast(); } else { UI.target = t; render(); } });
+  on('#leave','click',leave);
+  on('#start','click',()=>{ if(G && G.players.length>=minPlayers()) beginRound(true); });
+  on('#mkcode','click',()=>{ UI.showCode = true; render(); });
+  on('#cpcode','click',e=>{ navigator.clipboard.writeText(V.code)
+    .then(()=>{ e.currentTarget.textContent='copied ✓'; },()=>{}); });
+  on('[data-c]','click',e=>{ UI.sel = +e.currentTarget.dataset.c; render(); });
+  on('#send','click',()=>{ if(UI.sel!==null && V.hand){ const i = UI.sel; UI.sel=null;
+    act({ t:'submit', i }); } });
+  on('[data-w]','click',e=>act({ t:'pick', i:+e.currentTarget.dataset.w }));
+  on('#next','click',()=>act({ t:'next' }));
+  on('#force','click',()=>{ if(G){ reveal(); broadcast(); } });
+  on('#again','click',()=>{ if(G){ G.players.forEach(p=>{ p.score=0; p.hand=[]; });
+    G.judge=0; G.round=0; G.deck=shuffle(deckFor(G.age,REPLIES)); G.discard=[];
+    botKey=''; beginRound(true); } });
+
+  const ph = V ? V.phase : UI.screen;
+  if(ph!==lastPhase){ lastPhase = ph; if(!txt) window.scrollTo(0,0); }
+}
+render();
+startPoll();
+</script>
