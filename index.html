@@ -1,7 +1,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Wrong Number</title>
-<script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://unpkg.com/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <style>
   :root{ --blue:#0b84ff; --grey:#2c2c2e; --card:#1c1c1e; --line:#38383a; --dim:#8e8e93; }
   *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -491,12 +491,13 @@ const SHAREURL = LANURL.indexOf('__')<0 ? LANURL : location.origin;
 const MAXP = 10, HAND = 7;
 const BOTS = ['Nan','Dave','Bex','Milo'];
 
+let dialTimer = null;
+
 let UI = { screen:'home', name:localStorage.getItem('npwd_name')||'', code:'',
            age:12, small:true, target:5, sel:null, draft:'', err:'', busy:'', showCode:false };
 let V = null;
-let peer = null, isHost = false, SOLO = false, myCode = '', hostConn = null, tries = 0;
-const conns = {};
-let rooms = [], roomPoll = null, beat = null, botTimer = null, botKey = '';
+let isHost = false, SOLO = false, myCode = '';
+let roomPoll = null, beat = null, botTimer = null, botKey = '';
 
 /* ============ game (host side) ============ */
 let G = null;
@@ -572,7 +573,7 @@ function setAge(a){
 function addPlayer(id,name){
   name = String(name||'').slice(0,14).trim() || 'Player';
   const seat = G.players.find(p=>p.name.toLowerCase()===name.toLowerCase() &&
-    p.id!=='HOST' && !p.bot && !(conns[p.id]&&conns[p.id].open));
+    p.id!=='HOST' && !p.bot && !live(p));
   if(seat){ seat.id = id; broadcast(); return; }
   if(G.players.length>=MAXP){ send(id,{ t:'err', m:'That room is full ('+MAXP+' players).' }); return; }
   while(G.players.some(p=>p.name.toLowerCase()===name.toLowerCase())) name += '2';
@@ -581,7 +582,7 @@ function addPlayer(id,name){
   G.players.push(p);
   broadcast(); beatRoom();
 }
-const live = p => p.id==='HOST' || !!p.bot || !!(conns[p.id] && conns[p.id].open);
+const live = p => p.id==='HOST' || !!p.bot || (Date.now()-(seen[p.id]||0) < 14000);
 
 function scheduleBots(){
   if(!SOLO || !G) return;
@@ -620,7 +621,8 @@ function viewFor(p){
     origin:SHAREURL
   };
 }
-function send(id,msg){ const c = conns[id]; if(c && c.open){ try{ c.send(msg); }catch(e){} } }
+/* retained, so a phone that locks or reloads gets the current state instantly */
+function send(id,msg){ pub(myCode+'/v/'+id, msg, true); }
 function broadcast(){
   if(!G) return;
   G.players.forEach(p=>{
@@ -630,31 +632,95 @@ function broadcast(){
   if(SOLO) scheduleBots();
 }
 
-/* ============ finding rooms on the wifi ============ */
+/* ============ transport: public MQTT broker over websockets ============
+   Both directions are small JSON messages over one outbound wss connection, so
+   there is no hole-punching and no relay to fail. Phones on mobile data, guest
+   wifi and other countries all reach each other the same way — and it works on
+   a static host like GitHub Pages, where the old room registry could not.
+   Caveat: broker.emqx.io is a free public broker, so this is not private. */
+const MQ_URL = 'wss://broker.emqx.io:8084/mqtt';
+const NS = 'wrongnumber1';
+let mq = null, myPid = '', guestBeat = null, joinTimer = null, lastSig = '';
+const seen = {};        // player id -> when the host last heard from them
+let mqRooms = {};       // code -> announced room, from the retained rooms topic
+const mqQueue = [];
+
+function mqReady(fn){
+  if(mq && mq.connected){ fn(); return; }
+  mqQueue.push(fn);
+  if(mq) return;
+  mq = mqtt.connect(MQ_URL, { clean:true, connectTimeout:8000, reconnectPeriod:2000,
+    clientId:'wn_'+Math.random().toString(16).slice(2,10) });
+  mq.on('message', onMessage);
+  mq.on('error', ()=>{});
+  mq.on('connect', ()=>{
+    mq.subscribe(NS+'/rooms/+');
+    mqQueue.splice(0).forEach(f=>{ try{ f(); }catch(e){} });
+  });
+}
+function pub(topic,obj,retain){
+  if(!mq) return;
+  try{ mq.publish(NS+'/'+topic, obj===null?'':JSON.stringify(obj), { retain:!!retain }); }catch(e){}
+}
+function onMessage(topic, buf){
+  const parts = String(topic).split('/'), body = buf.toString();
+  if(parts[1]==='rooms'){
+    const code = parts[2];
+    if(!body) delete mqRooms[code];
+    else { try{ mqRooms[code] = Object.assign(JSON.parse(body), { code, seen:Date.now() }); }catch(e){ return; } }
+    if(!V && !UI.busy && UI.screen==='home') render();
+    return;
+  }
+  let d; try{ d = JSON.parse(body||'{}'); }catch(e){ return; }
+  if(parts[2]==='h' && isHost) onHostMsg(d);
+  else if(parts[2]==='v' && !isHost) onView(d);
+}
+function onHostMsg(d){
+  if(!G || !d || !d.pid) return;
+  seen[d.pid] = Date.now();
+  const judgeId = G.players[G.judge] ? G.players[G.judge].id : null;
+  if(d.t==='join'){ addPlayer(d.pid, d.name); return; }
+  if(d.t==='hi') return;                       // heartbeat only
+  if(d.t==='submit') doSubmit(d.pid, d.i);
+  else if(d.t==='prompt') setPrompt(d.pid, d.text);
+  else if(d.t==='pick' && d.pid===judgeId) doPick(d.i);
+  else if(d.t==='next' && d.pid===judgeId) doNext();
+  else if(d.t==='bye'){ delete seen[d.pid]; broadcast(); }
+}
+function onView(d){
+  if(d.t==='view'){ clearTimeout(joinTimer); V = d.v; UI.busy=''; render(); }
+  if(d.t==='err'){ clearTimeout(joinTimer); V=null; UI.busy=''; UI.err=d.m;
+    UI.screen='home'; render(); }
+}
+
+/* the room list: hosts announce themselves on a retained topic */
 function beatRoom(){
-  if(!G || SOLO || !myCode) return;
-  fetch('/api/rooms',{ method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({ id:PREFIX+myCode, name:(G.players[0].name||'Someone')+"'s room",
-      ages:G.age+'+', players:G.players.length, phase:G.phase }) }).catch(()=>{});
+  if(!G || SOLO || !myCode || !isHost) return;
+  pub('rooms/'+myCode, { name:(G.players[0].name||'Someone')+"'s room", ages:G.age+'+',
+    players:G.players.length, phase:G.phase }, true);
+  const sig = G.players.map(p=>live(p)?1:0).join('');
+  if(sig!==lastSig){ lastSig = sig; broadcast(); }
 }
 function dropRoom(){
-  if(!myCode || SOLO) return;
-  fetch('/api/rooms',{ method:'POST', headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({ id:PREFIX+myCode, close:true }) }).catch(()=>{});
+  if(!myCode) return;
+  if(isHost){
+    pub('rooms/'+myCode, null, true);
+    if(G) G.players.forEach(p=>{ if(p.id!=='HOST' && !p.bot) pub(myCode+'/v/'+p.id, null, true); });
+  } else pub(myCode+'/h', { pid:myPid, t:'bye' });
 }
-window.addEventListener('pagehide',()=>{ if(myCode && !SOLO)
-  navigator.sendBeacon('/api/rooms', JSON.stringify({ id:PREFIX+myCode, close:true })); });
+window.addEventListener('pagehide', dropRoom);
 function startPoll(){
+  mqReady(()=>{});
   if(roomPoll) return;
-  const tick = ()=>fetch('/api/rooms').then(r=>r.json()).then(d=>{
-    const next = (d.rooms||[]).filter(r=>r.id!==PREFIX+myCode);
-    const changed = JSON.stringify(next)!==JSON.stringify(rooms);
-    rooms = next;
+  roomPoll = setInterval(()=>{
+    const now = Date.now(); let changed = false;
+    Object.keys(mqRooms).forEach(c=>{ if(now-mqRooms[c].seen > 20000){ delete mqRooms[c]; changed = true; } });
     if(changed && !V && !UI.busy) render();
-  }).catch(()=>{ rooms = []; });
-  tick(); roomPoll = setInterval(tick, 2500);
+  }, 3000);
 }
-function stopPoll(){ clearInterval(roomPoll); roomPoll = null; }
+function stopPoll(){}
+const roomList = () => Object.keys(mqRooms).map(c=>mqRooms[c])
+  .filter(r=>r.code!==myCode && r.name).sort((a,b)=>b.seen-a.seen);
 
 /* ============ starting / joining ============ */
 function readName(fallback){
@@ -664,62 +730,49 @@ function readName(fallback){
 }
 function startSolo(){
   const me = readName('You');
-  SOLO = true; isHost = true; myCode = ''; stopPoll(); UI.err='';
+  SOLO = true; isHost = true; myCode = ''; UI.err='';
   newGame(UI.age, UI.target, true, me, BOTS);
   botKey = ''; beginRound(true);
 }
 function hostRoom(){
   const me = readName('Host');
-  isHost = true; SOLO = false; myCode = mkCode();
+  isHost = true; SOLO = false; myPid = 'HOST';
   UI.busy = 'Opening your room…'; UI.err=''; UI.showCode=false; render();
   newGame(UI.age, UI.target, UI.small, me);
-  peer = new Peer(PREFIX+myCode, { debug:0 });
-  peer.on('open', ()=>{
-    UI.busy=''; stopPoll();
-    beatRoom(); clearInterval(beat); beat = setInterval(beatRoom, 4000);
+  clearTimeout(dialTimer);
+  dialTimer = setTimeout(()=>{ if(UI.busy){ UI.busy='';
+    UI.err = 'Could not reach the game server. Check the internet and try again.';
+    render(); } }, 12000);
+  mqReady(()=>{
+    do { myCode = mkCode(); } while(mqRooms[myCode]);   // don't collide with a live room
+    clearTimeout(dialTimer); UI.busy='';
+    mq.subscribe(NS+'/'+myCode+'/h');
+    beatRoom(); clearInterval(beat); beat = setInterval(beatRoom, 5000);
     broadcast();
   });
-  peer.on('connection', c=>{
-    conns[c.peer] = c;
-    c.on('data', d=>{
-      if(!d || !d.t) return;
-      if(d.t==='join') addPlayer(c.peer, d.name);
-      if(d.t==='prompt') setPrompt(c.peer, d.text);
-      if(d.t==='submit') doSubmit(c.peer, d.i);
-      if(d.t==='pick' && G.players[G.judge] && G.players[G.judge].id===c.peer) doPick(d.i);
-      if(d.t==='next' && G.players[G.judge] && G.players[G.judge].id===c.peer) doNext();
-    });
-    c.on('close', ()=>{ delete conns[c.peer]; broadcast(); });
-    c.on('error', ()=>{ delete conns[c.peer]; broadcast(); });
-  });
-  peer.on('error', e=>{
-    if(e.type==='unavailable-id' && tries++ < 6){ try{peer.destroy()}catch(_){} hostRoom(); return; }
-    UI.busy=''; UI.err='Could not open the room ('+e.type+'). Check the internet and try again.';
-    render();
-  });
 }
-function joinRoom(id,label){
-  const target = id || (PREFIX+UI.code);
+function joinRoom(code,label){
+  code = String(code || UI.code || '').toUpperCase().replace(/[^A-Z0-9]/g,'').slice(0,4);
+  if(code.length!==4) return;
   const me = readName('Player');
-  isHost = false; SOLO = false; stopPoll();
-  UI.busy = 'Joining '+(label||UI.code)+'…'; UI.err=''; render();
-  peer = new Peer({ debug:0 });
-  peer.on('open', ()=>{
-    hostConn = peer.connect(target, { reliable:true });
-    hostConn.on('open', ()=>{ UI.busy=''; hostConn.send({ t:'join', name:me }); });
-    hostConn.on('data', d=>{
-      if(d && d.t==='view'){ V = d.v; UI.busy=''; render(); }
-      if(d && d.t==='err'){ V=null; UI.busy=''; UI.err=d.m; UI.screen='home'; startPoll(); render(); }
-    });
-    hostConn.on('close', ()=>{ UI.err='Lost the connection to the host.'; V=null;
-      UI.screen='home'; startPoll(); render(); });
-    hostConn.on('error', ()=>{ UI.busy=''; UI.err='Could not reach that room.'; render(); });
-  });
-  peer.on('error', e=>{
+  isHost = false; SOLO = false; myCode = code;
+  myPid = 'p'+Math.random().toString(36).slice(2,9);
+  UI.busy = 'Joining '+(label||code)+'…'; UI.err=''; render();
+  clearTimeout(joinTimer);
+  joinTimer = setTimeout(()=>{
+    if(V) return;
     UI.busy='';
-    UI.err = e.type==='peer-unavailable' ? 'That room has closed. Pick another one.'
-           : 'Connection problem ('+e.type+').';
-    UI.screen='home'; startPoll(); render();
+    UI.err = mqRooms[code]
+      ? 'That room is there but the host is not answering. Ask them to reopen it.'
+      : 'No room with the code '+code+'. Codes only work while the host has the page '+
+        'open — ask for a fresh one.';
+    UI.screen='home'; render();
+  }, 12000);
+  mqReady(()=>{
+    mq.subscribe(NS+'/'+code+'/v/'+myPid);
+    pub(code+'/h', { pid:myPid, t:'join', name:me });
+    clearInterval(guestBeat);
+    guestBeat = setInterval(()=>pub(code+'/h', { pid:myPid, t:'hi' }), 4000);
   });
 }
 function act(msg){
@@ -728,14 +781,17 @@ function act(msg){
     if(msg.t==='submit') doSubmit('HOST', msg.i);
     if(msg.t==='pick') doPick(msg.i);
     if(msg.t==='next') doNext();
-  } else if(hostConn && hostConn.open) hostConn.send(msg);
+  } else pub(myCode+'/h', Object.assign({ pid:myPid }, msg));
 }
 function leave(){
   dropRoom();
-  try{ if(peer) peer.destroy(); }catch(e){}
-  clearInterval(beat); beat=null; clearTimeout(botTimer); botTimer=null; botKey='';
-  peer=null; hostConn=null; isHost=false; SOLO=false; myCode=''; G=null; V=null;
-  Object.keys(conns).forEach(k=>delete conns[k]);
+  if(mq && myCode){ try{ mq.unsubscribe(NS+'/'+myCode+'/h');
+    mq.unsubscribe(NS+'/'+myCode+'/v/'+myPid); }catch(e){} }
+  clearInterval(beat); beat=null; clearInterval(guestBeat); guestBeat=null;
+  clearTimeout(botTimer); botTimer=null; clearTimeout(joinTimer); clearTimeout(dialTimer);
+  botKey=''; lastSig='';
+  isHost=false; SOLO=false; myCode=''; myPid=''; G=null; V=null;
+  Object.keys(seen).forEach(k=>delete seen[k]);
   UI.screen='home'; UI.busy=''; UI.err=''; UI.sel=null; UI.showCode=false;
   startPoll(); render();
 }
@@ -779,13 +835,13 @@ function render(){
       '</div>'+err+
       '<button class="btn" id="mkhost">Open a room</button>'+
       '<button class="btn ghost" id="solo">Play on my own</button>'+
-      '<h2>Rooms on this wifi</h2>'+
-      (rooms.length
-        ? '<div class="hand">'+rooms.map(r=>'<button class="card" data-room="'+esc(r.id)+
+      '<h2>Rooms open now</h2>'+
+      ((()=>{ const rs = roomList(); return rs.length
+        ? '<div class="hand">'+rs.map(r=>'<button class="card" data-room="'+esc(r.code)+
             '" data-label="'+esc(r.name)+'"><b>'+esc(r.name)+'</b><br><span class="dim">'+
             esc(r.ages)+' · '+r.players+' here'+(r.phase==='lobby'?', waiting':', playing')+
             '</span></button>').join('')+'</div>'
-        : '<p class="dim center">looking…</p>')+
+        : '<p class="dim center">looking…</p>'; })())+
       '<button class="link" id="mkjoin">join by code instead</button>';
     }
     if(UI.screen==='join'){
@@ -808,7 +864,7 @@ function render(){
       h = bar+'<div class="center" style="padding:14px 0"><div class="dim">room open</div>'+
       '<div class="big">'+esc(v.room)+'</div></div>'+
       (v.host?'<p class="dim center">Everyone opens <b>'+esc(v.origin)+
-        '</b> and taps your room.</p>':'')+
+        '</b> and taps your room — anywhere in the world, not just this wifi.</p>':'')+
       '<h2>'+v.scores.length+' of '+MAXP+' here</h2><div class="hand">'+
         v.scores.map(s=>'<div class="card">'+esc(s.name)+
           (s.name===v.you?' <span class="dim">(you)</span>':'')+'</div>').join('')+'</div>'+
